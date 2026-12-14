@@ -35,14 +35,14 @@ ARG SERVER_VERSION=dev
 
 # Pin the builder image by content digest, not by tag. Tags are mutable;
 # digests are immutable. This digest is the multi-arch manifest-list digest
-# for golang:1.27.4-trixie (the same version and pin mcp-searxng-relay uses),
+# for golang:1.27.5-trixie (the same version and pin mcp-searxng-relay uses),
 # so the same Dockerfile builds reproducibly on amd64 and arm64. Resolve a
 # fresh digest with, e.g.:
-#   docker buildx imagetools inspect golang:1.27.4-trixie
+#   docker buildx imagetools inspect golang:1.27.5-trixie
 # and copy the top-level index digest below. Bump deliberately as Go patch
 # releases land; pin-consistency.yml enforces that the Go version in this
 # FROM line matches the `go` directive in go.mod.
-FROM docker.io/golang:1.27.4-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee AS builder
+FROM docker.io/golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS builder
 
 # ARGs do not cross FROM boundaries — re-declare to bring them into scope.
 ARG SOURCE_DATE_EPOCH
