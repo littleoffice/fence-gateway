@@ -1,13 +1,16 @@
 # .github/workflows/pin-consistency.yml
 #
 # Guards a single invariant that Dependabot cannot maintain on its own: the Go
-# toolchain version must be the same in two places.
+# toolchain version must be the same everywhere it is pinned.
 #
 #   1. The builder base image in the Dockerfile   (FROM docker.io/golang:X.Y.Z-...)
 #   2. The `go` directive in go.mod               (which `setup-go` reads via
 #                                                  go-version-file, and which
 #                                                  therefore selects the stdlib
 #                                                  CI actually tests against)
+#
+# The eval harness's pair (eval/deploy/Dockerfile and eval/go.mod) is held to
+# the same version, so one Go patch release moves all four pins together.
 #
 # Dependabot's `docker` ecosystem bumps the base image tag/digest on a new Go
 # patch release, but it does NOT know to move the `go` directive in go.mod to
@@ -29,11 +32,15 @@ on:
     paths:
       - 'Dockerfile'
       - 'go.mod'
+      - 'eval/deploy/Dockerfile'
+      - 'eval/go.mod'
   push:
     branches: ['**']
     paths:
       - 'Dockerfile'
       - 'go.mod'
+      - 'eval/deploy/Dockerfile'
+      - 'eval/go.mod'
   workflow_dispatch:
 
 permissions:
@@ -55,47 +62,60 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Go version baked into the builder base image, e.g. the "1.27.1" in
+          # Go version baked into a builder base image, e.g. the "1.27.1" in
           # `FROM docker.io/golang:1.27.1-trixie@sha256:...`. Only FROM lines
           # are considered — matching bare `golang:X.Y.Z` anywhere would also
           # catch stale references in comments, which would make this check
           # fail on a false mismatch.
-          dockerfile_go="$(grep -iE '^[[:space:]]*FROM[[:space:]]' Dockerfile \
-            | grep -oiE 'golang:[0-9]+\.[0-9]+\.[0-9]+' | head -n1 | cut -d: -f2 || true)"
+          dockerfile_go() {
+            grep -iE '^[[:space:]]*FROM[[:space:]]' "$1" \
+              | grep -oiE 'golang:[0-9]+\.[0-9]+\.[0-9]+' | head -n1 | cut -d: -f2 || true
+          }
+          # The `go` directive in a go.mod, e.g. "1.27.1" from `go 1.27.1`.
+          gomod_go() {
+            grep -oE '^go[[:space:]]+[0-9]+\.[0-9]+(\.[0-9]+)?' "$1" \
+              | head -n1 | awk '{print $2}' || true
+          }
 
-          # The `go` directive in go.mod, e.g. "1.27.1" from `go 1.27.1`.
-          gomod_go="$(grep -oE '^go[[:space:]]+[0-9]+\.[0-9]+(\.[0-9]+)?' go.mod \
-            | head -n1 | awk '{print $2}' || true)"
+          # Every pin of the Go toolchain. All must agree: the root pair keeps
+          # CI testing the stdlib the container ships, and the eval module and
+          # its image follow the gateway so a Go patch release moves them all.
+          declare -A pins=(
+            [Dockerfile]="$(dockerfile_go Dockerfile)"
+            [go.mod]="$(gomod_go go.mod)"
+            [eval/deploy/Dockerfile]="$(dockerfile_go eval/deploy/Dockerfile)"
+            [eval/go.mod]="$(gomod_go eval/go.mod)"
+          )
 
-          echo "Dockerfile base-image Go : ${dockerfile_go:-<none found>}"
-          echo "go.mod go directive      : ${gomod_go:-<none found>}"
+          {
+            echo "| File | Go version |"
+            echo "|---|---|"
+            for f in Dockerfile go.mod eval/deploy/Dockerfile eval/go.mod; do
+              echo "| \`$f\` | \`${pins[$f]:-<none found>}\` |"
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
-          if [ -z "${dockerfile_go}" ]; then
-            echo "::error file=Dockerfile::Could not find a 'golang:X.Y.Z' base image tag to check."
-            exit 1
-          fi
-          if [ -z "${gomod_go}" ]; then
-            echo "::error file=go.mod::Could not find a 'go X.Y.Z' directive to check."
-            exit 1
-          fi
+          want="${pins[Dockerfile]}"
+          bad=0
+          for f in Dockerfile go.mod eval/deploy/Dockerfile eval/go.mod; do
+            if [ -z "${pins[$f]}" ]; then
+              echo "::error file=$f::Could not find a Go version pin in $f."
+              bad=1
+            elif [ "${pins[$f]}" != "$want" ]; then
+              echo "::error file=$f::$f pins Go ${pins[$f]}, but Dockerfile pins Go ${want}."
+              bad=1
+            fi
+          done
 
-          if [ "${dockerfile_go}" != "${gomod_go}" ]; then
+          if [ "$bad" -ne 0 ]; then
             {
+              echo ""
               echo "## ❌ Go version pin mismatch"
               echo ""
-              echo "The builder base image and the go.mod \`go\` directive disagree:"
-              echo ""
-              echo "| Source | Go version |"
-              echo "|---|---|"
-              echo "| Dockerfile (\`golang:…\`) | \`${dockerfile_go}\` |"
-              echo "| go.mod (\`go\` directive) | \`${gomod_go}\` |"
-              echo ""
-              echo "Bring them into line (edit the \`go\` directive in go.mod, or the"
-              echo "base image tag in the Dockerfile) so CI tests against the same"
-              echo "stdlib the container ships."
+              echo "Bring every file above to the same Go version so CI tests"
+              echo "against the same stdlib the containers ship."
             } >> "$GITHUB_STEP_SUMMARY"
-            echo "::error::Dockerfile Go ${dockerfile_go} != go.mod go ${gomod_go}"
             exit 1
           fi
 
-          echo "✅ Go versions match (${dockerfile_go})." >> "$GITHUB_STEP_SUMMARY"
+          echo "✅ Go versions match (${want})." >> "$GITHUB_STEP_SUMMARY"
