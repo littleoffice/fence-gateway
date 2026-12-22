@@ -29,7 +29,8 @@ updates:
   # The eval harness (eval/) is a separate Go module with its own
   # dependencies (the Anthropic SDK among them), none of which reach the
   # gateway binary. Tracked separately so its bumps never mix with the
-  # gateway's. Its `go` directive is kept equal to the root go.mod's by hand.
+  # gateway's. Its `go` directive is kept equal to the root go.mod's by sync-go-version.yml
+  # (and enforced by pin-consistency.yml).
   - package-ecosystem: gomod
     directory: "/eval"
     schedule:
@@ -49,17 +50,28 @@ updates:
   #
   # Dependabot does NOT know that the `go` directive in go.mod must move with
   # it. That drift is closed automatically by sync-go-version.yml, which
-  # rewrites the `go` directive to match the bumped base image and pushes it
+  # rewrites the `go` directives (go.mod and eval/go.mod) to match the bumped
+  # base images and pushes it
   # onto the PR so CI re-runs against the stdlib the image ships.
   # pin-consistency.yml is retained as the secret-free invariant guard: it
   # fails the PR on ANY mismatch, so if the auto-sync is ever skipped or its
   # GO_SYNC_TOKEN is missing, the drift is still caught (failure mode is "back
   # to a manual one-line edit", never "silently merged").
+  #
+  # Both builder images (the gateway's and the eval harness's) are covered and
+  # grouped, so a Go patch release arrives as ONE PR that moves every pin
+  # together; sync-go-version.yml then moves both go.mod files to match.
   - package-ecosystem: docker
-    directory: "/"
+    directories:
+      - "/"
+      - "/eval/deploy"
     schedule:
       interval: daily
     open-pull-requests-limit: 99
+    groups:
+      go-toolchain:
+        patterns:
+          - "golang"
     labels:
       - dependencies
       - security
