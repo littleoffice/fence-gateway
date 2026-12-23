@@ -42,7 +42,7 @@ ARG SERVER_VERSION=dev
 # and copy the top-level index digest below. Bump deliberately as Go patch
 # releases land; pin-consistency.yml enforces that the Go version in this
 # FROM line matches the `go` directive in go.mod.
-FROM docker.io/golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS builder
+FROM docker.io/golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS builder
 
 # ARGs do not cross FROM boundaries — re-declare to bring them into scope.
 ARG SOURCE_DATE_EPOCH
