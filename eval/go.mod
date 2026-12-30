@@ -3,7 +3,7 @@ module github.com/littleoffice/fence-gateway/eval
 go 1.27.5
 
 require (
-	github.com/anthropics/anthropic-sdk-go/v2 v2.25.0
+	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 )
 
